@@ -8,12 +8,12 @@ All commands run from your Mac against the NKS API server; nothing is installed 
 
 | Item | Value on this cluster |
 | --- | --- |
-| GPU nodes | `nks-b60a9fb9-…-placement-0`, `nks-bf5428f5-…-placement-0` (label `nvidia.com/gpu.present=true`) |
-| CPU nodes | `nks-efbc8716-…-7btlb-c5bs2-worker`, `nks-efbc8716-…-7btlb-m8r69-worker` |
+| GPU nodes | `nks-..-placement-0`, `nks-…-placement-0` (label `nvidia.com/gpu.present=true`) |
+| CPU nodes | `nks-..-worker`, `nks-…-worker` |
 | GPU exposure | DRA: DeviceClass `gpu.nvidia.com`, one `gpu.nvidia.com` ResourceSlice per B200 node; `nvidia.com/gpu` allocatable is `null` and will stay so |
 | DRA API | `resource.k8s.io/v1` |
 | GPU operator | Running in namespace `nvidia-platform` (driver + `nvidia-dra-driver-*`) |
-| StorageClasses | `nscale-filestorage` (Retain), `openshell-sandbox` (Delete); no default |
+| StorageClasses | 'slurm-home'; no default |
 | Slinky version | slurm-operator 1.2.4, Slurm 25.11 images |
 | Other DeviceClasses | `rdma.nscale.com`, `dra.net` (RDMA/NIC, optional later), `compute-domain-*` (IMEX, not needed on B200 HGX) |
 
