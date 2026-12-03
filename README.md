@@ -374,6 +374,17 @@ kubectl -n slurm exec slurm-controller-0 -- sinfo -R
 kubectl uncordon nks-b60a9fb9-89fe-40a3-a56e-82a07d24469d-placement-0
 ```
 
+## Docker build, push and upgrade
+```bash
+docker build --platform linux/amd64 --progress=plain \                    
+  --build-arg SLURM_TAG=26.05.6-ubuntu26.04 \
+  -t ghcr.io/nachiketh-code/slinky/slurmd:26.05.6-ubuntu26.04-<TAG> . 2>&1 | tee build.log
+docker push ghcr.io/nachiketh-code/slinky/slurmd:26.05.6-ubuntu26.04-<TAG>
+helm upgrade slurm oci://ghcr.io/slinkyproject/charts/slurm \        
+  --namespace slurm --version 1.2.4 -f slurm-values.yaml
+```
+<TAG> = cmaxN where N = 1,2,3.. & update TAG in slurm-values.yaml file before helm upgrade
+
 ## Optional — Accounting with MariaDB
 
 Accounting (`sacct`, fairshare, job history) needs a MariaDB. The mariadb-operator runs one in-cluster on a PVC.
