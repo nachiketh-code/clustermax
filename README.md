@@ -383,7 +383,7 @@ docker push ghcr.io/nachiketh-code/slinky/slurmd:26.05.6-ubuntu26.04-<TAG>
 helm upgrade slurm oci://ghcr.io/slinkyproject/charts/slurm \        
   --namespace slurm --version 1.2.4 -f slurm-values.yaml
 ```
-<TAG> = cmaxN where N = 1,2,3.. & update TAG in slurm-values.yaml file before helm upgrade
+where TAG="cmaxN" where N is the docker build revision. Update TAG in slurm-values.yaml file before helm upgrade
 
 ## Optional — Accounting with MariaDB
 
