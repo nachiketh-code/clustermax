@@ -1,0 +1,99 @@
+# ---------------------------------------------------------------
+# Storage: NKS has no StorageClass any more. Both volumes are
+# statically provisioned PVCs created before the chart:
+#   slurm-controller-state  10Gi RWO  slurmctld save-state
+#   slurm-home             200Gi RWX  shared /home on every pod
+# ---------------------------------------------------------------
+controller:
+  persistence:
+    enabled: true
+    existingClaim: slurm-controller-state   # storageClassName/resources are ignored when set
+  extraConfMap:
+    GresTypes: "gpu"
+    # NHC node health checks (binary ships in the custom slurmd image)
+    HealthCheckProgram: "/usr/sbin/nhc"
+    HealthCheckInterval: "300"
+    HealthCheckNodeState: "ANY"
+    TaskProlog: "/usr/local/sbin/slurm-task-prolog.sh"
+  podSpec:
+    volumes:
+      - name: home
+        persistentVolumeClaim:
+          claimName: slurm-home
+  slurmctld:
+    volumeMounts:
+      - name: home
+        mountPath: /home
+
+configFiles:
+  gres.conf: |
+    AutoDetect=nvidia
+  # Pyxis SPANK plugin (present in the slurmd-pyxis base image).
+  # Verify the .so path once with:
+  #   docker run --rm <REPO>:<TAG> find / -name spank_pyxis.so
+  plugstack.conf: |
+    optional /usr/lib/x86_64-linux-gnu/slurm/spank_pyxis.so
+
+nodesets:
+  b200:
+    enabled: true
+    scalingMode: DaemonSet            # exactly one slurmd per matching node
+    slurmd:
+      # ---- custom image with CUDA/NCCL/DCGM/NHC/Apptainer/etc. ----
+      # built from ghcr.io/slinkyproject/slurmd-pyxis:26.05.6-ubuntu26.04
+      image:
+        repository: ghcr.io/nachiketh-code/slinky/slurmd
+        tag: 26.05.6-ubuntu26.04-cmax4
+      resources:
+        requests:
+          cpu: "16"
+          memory: "64Gi"
+        claims:
+          - name: gpus                # binds the DRA claim to the slurmd container
+      volumeMounts:
+        - name: home
+          mountPath: /home
+    extraConfMap:
+      Gres: ["gpu:B200:8"]           # must equal the GPU count the claim delivers
+    podSpec:
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+        # kubernetes.io/hostname: <node>   # uncomment to run on one B200 node only
+      resourceClaims:
+        - name: gpus
+          resourceClaimTemplateName: slurm-b200-all-gpus
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: slurm-home
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+
+partitions:
+  all:
+    enabled: true
+
+loginsets:
+  slinky:
+    enabled: true
+    replicas: 1
+    podSpec:
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: slurm-home
+    login:
+      volumeMounts:
+        - name: home
+          mountPath: /home
+    service:
+      spec:
+        type: LoadBalancer            # ClusterIP if NKS gives no external IP
+
+restapi:
+  enabled: true
+
+accounting:
+  enabled: false                      # see Optional: accounting

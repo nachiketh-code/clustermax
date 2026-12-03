@@ -1,0 +1,51 @@
+# Registers the existing Nscale filesystem "slurm-home" (200 GiB) as an
+# admin-managed PersistentVolume on NKS, plus the PVC that claims it.
+#
+# Source: nscale file-storage get a66b691d-b8f7-4fbe-a945-7a2f2e954578 --json
+#   mountSource : 10.124.234.16:/uni-stor-cb171cc8-e502-463e-bad1-0145b9416d3a/a66b691d-b8f7-4fbe-a945-7a2f2e954578
+#   remoteports : 10.124.234.16-10.124.234.63
+#   networkId   : d1338f02-b5d9-4e0c-9315-b6ccd6d287cb  (must be your NKS cluster's VPC)
+#
+# Apply with:
+#   kubectl create namespace slurm --dry-run=client -o yaml | kubectl apply -f -
+#   kubectl apply -f slurm-home-pv.yaml
+#   kubectl -n slurm get pvc slurm-home
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: slurm-home
+  labels:
+    nscale.com/file-storage-name: slurm-home
+spec:
+  capacity:
+    storage: 200Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - remoteports=10.124.234.16-10.124.234.63
+  claimRef:
+    namespace: slurm
+    name: slurm-home
+  csi:
+    driver: filestorage.csi.nscale.com
+    volumeHandle: static:a66b691d-b8f7-4fbe-a945-7a2f2e954578
+    volumeAttributes:
+      filestorage.csi.nscale.com/server: "10.124.234.16"
+      filestorage.csi.nscale.com/export-path: "/uni-stor-cb171cc8-e502-463e-bad1-0145b9416d3a/a66b691d-b8f7-4fbe-a945-7a2f2e954578"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: slurm-home
+  namespace: slurm
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: slurm-home
+  resources:
+    requests:
+      storage: 200Gi

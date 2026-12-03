@@ -1,0 +1,105 @@
+# Dockerfile
+ARG SLURM_TAG=26.05.6-ubuntu26.04
+FROM ghcr.io/slinkyproject/slurmd-pyxis:${SLURM_TAG}
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+
+# --- NVIDIA apt repos (CUDA + container toolkit) ---
+SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends curl ca-certificates gnupg && \
+    mkdir -p /usr/share/keyrings /etc/apt/sources.list.d
+
+# CUDA repo (also provides libnccl, DCGM, gdrcopy, nsight-compute)
+RUN curl -fsSL -o /tmp/cuda-keyring.deb \
+      https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb && \
+    dpkg -i /tmp/cuda-keyring.deb && rm /tmp/cuda-keyring.deb
+
+# NVIDIA container toolkit repo
+RUN curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey -o /tmp/nvct.gpgkey && \
+    test -s /tmp/nvct.gpgkey && \
+    gpg --batch --yes --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg /tmp/nvct.gpgkey && \
+    rm /tmp/nvct.gpgkey && \
+    echo "deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://nvidia.github.io/libnvidia-container/stable/deb/\$(ARCH) /" \
+      > /etc/apt/sources.list.d/nvidia-container-toolkit.list && \
+    apt-get update
+
+
+# --- Packages cmax wants ---
+# Ubuntu-native tooling
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      linux-tools-common linux-tools-generic lmod \
+      infiniband-diags ibverbs-utils rdma-core \
+      alien && \
+    rm -rf /var/lib/apt/lists/*
+
+# NVIDIA container toolkit (from the toolkit repo added above)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      nvidia-container-toolkit && \
+    rm -rf /var/lib/apt/lists/*
+
+# CUDA toolkit + NCCL (Nsight Compute comes with cuda-toolkit)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      cuda-toolkit-13-1 libnccl2 libnccl-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+# DCGM 4.x
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      datacenter-gpu-manager-4-core datacenter-gpu-manager-4-cuda13 && \
+    rm -rf /var/lib/apt/lists/*
+
+# GDRCopy userspace lib — package name differs by release, pick whichever exists
+RUN apt-get update && \
+    pkg=$(apt-cache search --names-only '^(libgdrapi|gdrcopy)$' | awk '{print $1}' | head -1) && \
+    test -n "$pkg" && apt-get install -y --no-install-recommends "$pkg" && \
+    rm -rf /var/lib/apt/lists/*
+
+# Apptainer — not in Ubuntu apt; install the official .deb from GitHub
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      software-properties-common && \
+    add-apt-repository -y ppa:apptainer/ppa && \
+    apt-get update && apt-get install -y --no-install-recommends \
+      apptainer && \
+    rm -rf /var/lib/apt/lists/*
+
+# --- NVIDIA HPC SDK (large; drop this block if you don't need nvc/nvfortran) ---
+RUN curl -fsSL https://developer.download.nvidia.com/hpc-sdk/ubuntu/DEB-GPG-KEY-NVIDIA-HPC-SDK \
+      | gpg --batch --yes --dearmor -o /usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg && \
+    echo 'deb [signed-by=/usr/share/keyrings/nvidia-hpcsdk-archive-keyring.gpg] https://developer.download.nvidia.com/hpc-sdk/ubuntu/amd64 /' \
+      > /etc/apt/sources.list.d/nvhpc.list && \
+    apt-get update && apt-get install -y --no-install-recommends nvhpc-26-9 && \
+    rm -rf /var/lib/apt/lists/*
+
+# --- LBNL NHC (not in apt) ---
+ARG NHC_VERSION=1.4.3
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && \
+    curl -fsSL -o /tmp/nhc.tar.gz \
+      https://github.com/mej/nhc/releases/download/${NHC_VERSION}/lbnl-nhc-${NHC_VERSION}.tar.gz && \
+    python3 - <<'EOF'
+import tarfile, os, shutil, stat
+src = "/tmp/nhc-src"
+with tarfile.open("/tmp/nhc.tar.gz") as t:
+    t.extractall(src, filter="data")
+root = os.path.join(src, os.listdir(src)[0])
+def put(rel, dst, mode=0o755):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copy(os.path.join(root, rel), dst); os.chmod(dst, mode)
+for f in ("nhc", "nhc-genconf", "nhc-wrapper"):
+    put(f, f"/usr/sbin/{f}")
+for f in ("node-mark-offline", "node-mark-online"):
+    put(f"helpers/{f}", f"/usr/libexec/nhc/{f}")
+for f in os.listdir(os.path.join(root, "scripts")):
+    if f.endswith(".nhc"):
+        put(f"scripts/{f}", f"/etc/nhc/scripts/{f}", 0o644)
+put("nhc.conf", "/etc/nhc/nhc.conf", 0o644)
+for d in ("/var/lib/nhc", "/var/run/nhc"):
+    os.makedirs(d, exist_ok=True)
+EOF
+RUN rm -rf /tmp/nhc-src /tmp/nhc.tar.gz /var/lib/apt/lists/* && nhc -h >/dev/null
+
+# --- Lmod module tree for NVHPC/CUDA so `module avail` works ---
+RUN mkdir -p /etc/lmod/modules && \
+    ln -s /opt/nvidia/hpc_sdk/modulefiles/* /etc/lmod/modules/ 2>/dev/null || true && \
+    echo 'export MODULEPATH=/etc/lmod/modules:/opt/nvidia/hpc_sdk/modulefiles' > /etc/profile.d/z-modulepath.sh
+

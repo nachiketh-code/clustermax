@@ -1,0 +1,84 @@
+# ---------------------------------------------------------------
+# Storage: NKS has no StorageClass any more. Both volumes are
+# statically provisioned PVCs created before the chart:
+#   slurm-controller-state  10Gi RWO  slurmctld save-state
+#   slurm-home             200Gi RWX  shared /home on every pod
+# ---------------------------------------------------------------
+controller:
+  persistence:
+    enabled: true
+    existingClaim: slurm-controller-state   # storageClassName/resources are ignored when set
+  extraConfMap:
+    GresTypes: "gpu"
+  podSpec:
+    volumes:
+      - name: home
+        persistentVolumeClaim:
+          claimName: slurm-home
+  slurmctld:
+    volumeMounts:
+      - name: home
+        mountPath: /home
+
+configFiles:
+  gres.conf: |
+    AutoDetect=nvidia
+
+nodesets:
+  b200:
+    enabled: true
+    scalingMode: DaemonSet            # exactly one slurmd per matching node
+    slurmd:
+      resources:
+        requests:
+          cpu: "16"
+          memory: "64Gi"
+        claims:
+          - name: gpus                # binds the DRA claim to the slurmd container
+      volumeMounts:
+        - name: home
+          mountPath: /home
+    extraConfMap:
+      Gres: ["gpu:B200:8"]           # must equal the GPU count the claim delivers
+    podSpec:
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+        # kubernetes.io/hostname: <node>   # uncomment to run on one B200 node only
+      resourceClaims:
+        - name: gpus
+          resourceClaimTemplateName: slurm-b200-all-gpus
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: slurm-home
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+
+partitions:
+  all:
+    enabled: true
+
+loginsets:
+  slinky:
+    enabled: true
+    replicas: 1
+    podSpec:
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: slurm-home
+    login:
+      volumeMounts:
+        - name: home
+          mountPath: /home
+    service:
+      spec:
+        type: LoadBalancer            # ClusterIP if NKS gives no external IP
+
+restapi:
+  enabled: true
+
+accounting:
+  enabled: false                      # see Optional: accounting
