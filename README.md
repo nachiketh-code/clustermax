@@ -112,7 +112,7 @@ kubectl -n slurm get resourceclaimtemplates
 
 ## Step 4 — slurm-values.yaml
 
-One GPU NodeSet in DaemonSet mode (one slurmd per B200 node), the control-plane pods pinned to the two CPU nodes, and controller state on `nscale-filestorage`.
+One GPU NodeSet in DaemonSet mode (one slurmd per B200 node), the control-plane pods pinned to the two CPU nodes, and controller state on `slurm-home`.
 
 ```bash
 cat > slurm-values.yaml <<'EOF'
